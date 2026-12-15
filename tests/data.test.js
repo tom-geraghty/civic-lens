@@ -1,7 +1,19 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {cleanFeatures,distanceMetres,nearby,downloadData,formatDistance} from '../data.js';
-const feature=(id,lat,lng,type='Example')=>({type:'Feature',geometry:{type:'Point',coordinates:[lng,lat]},properties:{OBJECTID:id,TYPE_DESC:type,LOCATION:'Synthetic test record'}});
-test('distance and formatting',()=>{assert.equal(distanceMetres([52,-1],[52,-1]),0);assert.ok(Math.abs(distanceMetres([52,-1],[52.01,-1])-1112)<2);assert.equal(formatDistance(1500),'1.5 km');});
-test('filter, sort, deduplicate, validate coordinates',()=>{const fs=cleanFeatures([feature(2,52.002,-1),feature(1,52.001,-1),feature(1,52.001,-1),feature(3,53,-1),feature(4,52,-1,'Other'),feature(5,100,-1)]);assert.equal(fs.length,4);assert.deepEqual(nearby(fs,[52,-1],500,'Example').map(x=>x.feature.properties.OBJECTID),[1,2]);});
-test('download handles pagination and WGS84 request',async()=>{let calls=0;const d=await downloadData(async url=>{const p=new URL(url).searchParams;assert.equal(p.get('outSR'),'4326');assert.equal(p.get('resultOffset'),String(calls));calls++;return {ok:true,json:async()=>({type:'FeatureCollection',features:[feature(calls,52,-1)],exceededTransferLimit:calls===1})};});assert.equal(d.features.length,2);});
-test('API error is not treated as zero records',async()=>{await assert.rejects(downloadData(async()=>({ok:true,json:async()=>({error:{message:'Unavailable'}})})),/Unavailable/);});
-test('empty and repeated pages fail clearly',async()=>{await assert.rejects(downloadData(async()=>({ok:true,json:async()=>({type:'FeatureCollection',features:[]})})),/No valid/);await assert.rejects(downloadData(async()=>({ok:true,json:async()=>({type:'FeatureCollection',features:[feature(1,52,-1)],exceededTransferLimit:true})})),/duplicate/);});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {distanceMetres, nearby, formatDistance} from '../data.js';
+
+const rec = (id, lat, type = 'Public space', camera = true) => ({id, lat, lon: -1, name: 'Test', named: true, type, camera, room: null, area: 'Nottingham'});
+
+test('distance and formatting', () => {
+  assert.equal(distanceMetres([52, -1], [52, -1]), 0);
+  assert.ok(Math.abs(distanceMetres([52, -1], [52.01, -1]) - 1112) < 2);
+  assert.equal(formatDistance(1500), '1.5 km');
+  assert.equal(formatDistance(249.6), '250 m');
+});
+
+test('nearby filters by radius and category, nearest first', () => {
+  const records = [rec(2, 52.002), rec(1, 52.001), rec(3, 53), rec(4, 52.0005, 'Traffic'), rec(5, 52.0003, 'Empty redeployable mount', false)];
+  assert.deepEqual(nearby(records, [52, -1], 500).map(x => x.record.id), [4, 1, 2]);
+  assert.deepEqual(nearby(records, [52, -1], 500, 'Public space').map(x => x.record.id), [1, 2]);
+  assert.deepEqual(nearby(records, [52, -1], 500, 'mounts').map(x => x.record.id), [5]);
+});

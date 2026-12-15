@@ -1,0 +1,20 @@
+# Rebuilds the site on Render every Monday, so it picks up changes to the council's
+# camera records. Needs the static site's deploy hook URL as the RENDER_DEPLOY_HOOK
+# repository secret. If the council data fails the build's checks, Render keeps the
+# previous deploy live.
+name: Weekly data rebuild
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "RENDER_DEPLOY_HOOK secret is not set"; exit 1; fi
+          curl -fsS -X POST "$HOOK" > /dev/null

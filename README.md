@@ -1,32 +1,52 @@
 # Civic Lens — Nottingham
 
-A small independent civic transparency map using Nottingham City Council's published CCTV point records. No accounts, analytics or backend. Device location is requested only after pressing the location button. The map also works with a manually selected point. Map tiles/CDN/hosting providers receive ordinary network requests; tiles can disclose the approximate map viewport.
+A small map of Nottingham's published public CCTV records: find the cameras near you or near any point on the map, by radius and camera type. A static site: the council's records are downloaded, tidied and checked at build time, and the page does everything else in the browser. No accounts, analytics or backend.
 
-## Deploy to Render
+Built the same way as NextTram Nottingham: build-time data with checks that fail the build, a service worker for offline use, and a scheduled rebuild.
 
-1. Create a new GitHub repository (e.g. `civic-lens`) and commit the contents of this folder to its root.
-2. In Render, create a Static Site connected to that repo. Build command: `npm run build`; publish directory: `dist`. Alternatively use the included `render.yaml` blueprint. Node 20+ required. HTTPS is needed for location permissions outside localhost.
-3. Inspect the build log: it should report the number of downloaded council records. Visit the HTTPS site, try the location button, the radius and category filters and map selection. Confirm that actual records are visible before publicising the site.
+## How it works
 
-The build downloads a GeoJSON snapshot from the documented council ArcGIS MapServer layer 32, paging in blocks of 1,000 and requesting WGS84 geometry. If the build cannot fetch it, it uses `data/cameras.geojson` if you have added a valid council export there, otherwise the site tries the council API directly in the browser (which requires working CORS). Failures display an explicit unavailable state; synthetic test records are never deployed. Redeploy to refresh the snapshot. If providing a manual snapshot, ensure it contains the fields LOCATION, TYPE_DESC, BODY_NAME, DISTRICT and OBJECTID and valid WGS84 GeoJSON point coordinates; set `retrievedAt` to its actual retrieval date in ISO format if known.
+`scripts/build.mjs` (Node 20+, no dependencies) runs on every deploy and writes `dist/`:
 
-## Run locally
+- **Records:** downloads every record from the council's ArcGIS layer (MapServer layer 32, in WGS84, 1,000 at a time) and writes `data/cameras.json`. For each record it keeps the location name, camera type, control room and area:
+  - **Names:** speed, red light and number plate cameras have no location name in the council data (92 records on 15 Dec 2026), so they're named by type, such as "Red light camera", and marked "No location name published".
+  - **Types:** the council's types get plain labels ("SPEC Cameras" becomes "Average speed (SPECS)"). "Redeployable - No Camera" records are places where a movable camera can be fitted but none is: they're shown as "Empty redeployable mounts", hollow on the map, separate from the cameras and not counted as cameras.
+  - **Control rooms:** the council's free-text field has about 25 spellings of five places, tidied to the city council's CCTV control room (The Woodlands, also recorded as "Nottingham Control Centre"), city council traffic control (Loxley House), Nottinghamshire Police and Mansfield District Council. Blank, "None" and "0" become "Control room not recorded". A spelling the build doesn't recognise is shown as written, with a warning in the build log.
+  - **Areas:** about half the records are elsewhere in Nottinghamshire; the area is shown for those.
+- **Leaflet:** downloads Leaflet 1.9.4 and checks it against fixed hashes, so the page loads it from this site rather than a CDN.
+- **Checks:** the build fails, leaving the previous deploy live, if:
+  - the council API errors or returns something unexpected;
+  - there are fewer than 900 usable records, or fewer than 400 in the city;
+  - a record has no point, a repeated ID, a location outside Nottinghamshire, or a camera type not listed in `TYPES` in `scripts/build.mjs` (add new types there, with a label).
+- **Also written:** `data/meta.json` (when the records were retrieved, and counts) and `sw.js`, stamped with a version for each build.
+
+The page (`index.html`, `app.js`) reads only this site's own files; the only other requests are OpenStreetMap's map tiles. `sw.js` caches the page, Leaflet and the records, so after one visit the site opens instantly and the list works with no signal (the map tiles need a connection).
+
+The page remembers, on this device only, a point picked on the map (never the device's own location), the radius and camera type, and whether to find the location automatically. On the next visit it finds the location if location is allowed or was used last time; picking a point on the map, refusing location or "Reset to city centre" turns that off until "Use my location" is tapped again.
+
+## Build and run locally
 
 ```sh
-npm test
-npm run build
+npm test         # cleaning, checks, paging and distance, on synthetic records
+npm run build    # downloads the council records and Leaflet into dist/
 npm start -- dist
 ```
 
-Open http://localhost:8080. No npm install is required. Leaflet 1.9.4 is loaded from a CDN, and map tiles are provided by OpenStreetMap. The tests exercise distance, filtering, sanitisation and API pagination with synthetic fixtures, not actual council data.
+Then open http://localhost:8080.
+
+## Hosting on Render
+
+A Render static site: build command `npm run build`, publish directory `dist` (also described in `render.yaml`, with headers that revalidate `data/*` and `sw.js` on every visit).
+
+`.github/workflows/weekly-rebuild.yml` calls the site's Render deploy hook every Monday at 04:41 UTC, so the site picks up the council's changes within a week. It needs the hook URL as the `RENDER_DEPLOY_HOOK` repository secret.
+
+## Checked against the real data (15 Dec 2026)
+
+The build downloaded 1,058 records: 1,026 cameras and 32 empty mounts, 538 of them in the city. Every camera type and control room spelling was recognised. Tested in phone-sized and desktop browsers: automatic location, map selection, radius and type filters, the remembered point, radius and type, and the list offline after one visit.
 
 ## Sources and limitations
 
-- [Council dataset](https://geoportal-nottmcitycouncil.opendata.arcgis.com/datasets/df2bf0314b184b449ff595df02e320cf/explore)
-- [Council REST layer](https://maps164.nottinghamcity.gov.uk/server/rest/services/OpenData/OpenData/MapServer/32)
-- [Council data hub and terms](https://www.nottinghamcity.gov.uk/your-council/about-the-council/access-to-information/nottingham-data-hub/)
-- [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+- [Council dataset](https://geoportal-nottmcitycouncil.opendata.arcgis.com/datasets/df2bf0314b184b449ff595df02e320cf/explore) and [REST layer](https://maps164.nottinghamcity.gov.uk/server/rest/services/OpenData/OpenData/MapServer/32), under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data © Crown copyright and database right.
+- [Council data hub and terms](https://www.nottinghamcity.gov.uk/your-council/about-the-council/access-to-information/nottingham-data-hub/); [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 
-Verify the specific dataset licence and required attribution before public deployment. Camera records are not live feeds, operating status, coverage or viewing direction. Absence of records is not absence of surveillance. Distances are straight-line. No coverage or avoidance routing is implemented. If the project gets significant traffic, use a suitable tile provider rather than overloading the community tile service.
-
-Development verification: REST layer schema was confirmed, but the live data endpoint could not be accessed from the development environment (network/DNS restrictions). Live API response, dataset equivalence to the portal item, CORS and on-device interaction still require deployment verification.
+Records are not live feeds, operating status, coverage or viewing direction. Absence of records is not absence of surveillance. Distances are straight-line. Every record's creation date is in 2024, so the data may lag changes on the ground. If the site gets significant traffic, use a suitable tile provider rather than overloading OpenStreetMap's community tile service.

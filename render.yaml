@@ -11,3 +11,9 @@ services:
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
+      - path: /data/*
+        name: Cache-Control
+        value: no-cache
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
