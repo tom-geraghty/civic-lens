@@ -1,5 +1,7 @@
 # Civic Lens — Nottingham
 
+Live at https://civic-lens-6wg9.onrender.com.
+
 A small map of Nottingham's published public CCTV records: find the cameras near you or near any point on the map, by radius and camera type. A static site: the council's records are downloaded, tidied and checked at build time, and the page does everything else in the browser. No accounts, analytics or backend.
 
 Built the same way as NextTram Nottingham: build-time data with checks that fail the build, a service worker for offline use, and a scheduled rebuild.
@@ -36,7 +38,7 @@ Then open http://localhost:8080.
 
 ## Hosting on Render
 
-A Render static site: build command `npm run build`, publish directory `dist` (also described in `render.yaml`, with headers that revalidate `data/*` and `sw.js` on every visit).
+A Render static site (`civic-lens`, deploying `main` automatically): build command `npm run build`, publish directory `dist` (also described in `render.yaml`, with headers that revalidate `data/*` and `sw.js` on every visit).
 
 `.github/workflows/weekly-rebuild.yml` calls the site's Render deploy hook every Monday at 04:41 UTC, so the site picks up the council's changes within a week. It needs the hook URL as the `RENDER_DEPLOY_HOOK` repository secret.
 
